@@ -1,0 +1,20 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-private
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/instance: {{ .Release.Name }}
+      ports:
+        - {port: 9090, protocol: TCP}
+        - {port: 9093, protocol: TCP}
+        - {port: 8080, protocol: TCP}
+# Grafana is accessible only with authenticated kubectl port-forward.
+# NetworkPolicy enforcement requires a supporting CNI; do not expose these Services.

@@ -90,6 +90,15 @@ spec:
           envFrom:
             - configMapRef: {name: {{ include "freshmart.name" $ }}-config}
           env:
+            {{- if $.Values.monitoring.enabled }}
+            - name: MANAGEMENT_SERVER_ADDRESS
+              value: "0.0.0.0"
+            - name: MONITORING_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.monitoring.existingSecret }}
+                  key: MONITORING_TOKEN
+            {{- end }}
             - name: DB_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -104,6 +113,10 @@ spec:
           ports:
             - name: http
               containerPort: {{ ternary 8081 8080 $backend }}
+            {{- if and $backend $.Values.monitoring.enabled }}
+            - name: metrics
+              containerPort: 9091
+            {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

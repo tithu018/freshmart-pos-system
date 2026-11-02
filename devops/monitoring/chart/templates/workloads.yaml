@@ -1,0 +1,170 @@
+{{- range $component := list "prometheus" "grafana" "alertmanager" "kube-state-metrics" }}
+{{- $key := ternary "kubeStateMetrics" $component (eq $component "kube-state-metrics") }}
+{{- $settings := index $.Values $key }}
+{{- $ports := dict "prometheus" 9090 "grafana" 3000 "alertmanager" 9093 "kube-state-metrics" 8080 }}
+{{- $uids := dict "prometheus" 65534 "grafana" 472 "alertmanager" 65534 "kube-state-metrics" 65532 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $.Release.Name }}-{{ $component }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ $.Release.Name }}
+    app.kubernetes.io/component: {{ $component }}
+  ports:
+    - {name: http, port: {{ index $ports $component }}, targetPort: http}
+{{- if ne $component "kube-state-metrics" }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $.Release.Name }}-{{ $component }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: {{ $settings.storage }}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $.Release.Name }}-{{ $component }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: {{ $component }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        app.kubernetes.io/component: {{ $component }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") $ | sha256sum }}
+    spec:
+      {{- if or (eq $component "prometheus") (eq $component "kube-state-metrics") }}
+      serviceAccountName: {{ $.Release.Name }}-{{ $component }}
+      automountServiceAccountToken: true
+      {{- else }}
+      automountServiceAccountToken: false
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: {{ index $uids $component }}
+        runAsGroup: {{ index $uids $component }}
+        fsGroup: {{ index $uids $component }}
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: {{ $component }}
+          image: {{ $settings.image | quote }}
+          imagePullPolicy: IfNotPresent
+          {{- if eq $component "prometheus" }}
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/data
+            - --storage.tsdb.retention.time=7d
+            - --storage.tsdb.retention.size=4GB
+            - --web.listen-address=:9090
+          {{- else if eq $component "alertmanager" }}
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yml
+            - --storage.path=/data
+            - --cluster.listen-address=
+          {{- else if eq $component "kube-state-metrics" }}
+          args:
+            - --namespaces={{ $.Release.Namespace }}
+            - --resources=pods,deployments
+            - --metric-allowlist=kube_pod_status_ready,kube_pod_status_phase,kube_pod_container_status_restarts_total,kube_pod_container_resource_limits,kube_deployment_spec_replicas,kube_deployment_status_replicas_available
+          {{- else }}
+          env:
+            - {name: GF_SECURITY_ADMIN_USER, value: freshmart-admin}
+            - {name: GF_SECURITY_ADMIN_PASSWORD__FILE, value: /etc/monitoring-secret/GRAFANA_ADMIN_PASSWORD}
+            - {name: GF_AUTH_ANONYMOUS_ENABLED, value: "false"}
+            - {name: GF_USERS_ALLOW_SIGN_UP, value: "false"}
+            - {name: GF_AUTH_BASIC_ENABLED, value: "true"}
+            - {name: GF_ANALYTICS_REPORTING_ENABLED, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false"}
+            - {name: GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES, value: "false"}
+            - {name: GF_PLUGINS_PREINSTALL_DISABLED, value: "true"}
+            - {name: GF_SECURITY_DISABLE_GRAVATAR, value: "true"}
+            - {name: GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH, value: /var/lib/grafana/dashboards/freshmart.json}
+            - {name: GF_LOG_LEVEL, value: warn}
+          {{- end }}
+          ports:
+            - {name: http, containerPort: {{ index $ports $component }}}
+          resources:
+            {{- toYaml $settings.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          startupProbe:
+            httpGet:
+              port: http
+              path: {{ ternary "/api/health" (ternary "/healthz" "/-/ready" (eq $component "kube-state-metrics")) (eq $component "grafana") }}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              port: http
+              path: {{ ternary "/api/health" (ternary "/healthz" "/-/ready" (eq $component "kube-state-metrics")) (eq $component "grafana") }}
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              port: http
+              path: {{ ternary "/api/health" (ternary "/healthz" "/-/healthy" (eq $component "kube-state-metrics")) (eq $component "grafana") }}
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if ne $component "kube-state-metrics" }}
+            - {name: data, mountPath: {{ ternary "/var/lib/grafana" "/data" (eq $component "grafana") }}}
+            {{- end }}
+            {{- if eq $component "prometheus" }}
+            - {name: config, mountPath: /etc/prometheus, readOnly: true}
+            - {name: rules, mountPath: /etc/prometheus/rules, readOnly: true}
+            - {name: credentials, mountPath: /etc/monitoring-secret, readOnly: true}
+            {{- else if eq $component "alertmanager" }}
+            - {name: config, mountPath: /etc/alertmanager, readOnly: true}
+            {{- else if eq $component "grafana" }}
+            - {name: config, mountPath: /etc/grafana/provisioning/datasources/datasource.yaml, subPath: datasource.yaml, readOnly: true}
+            - {name: config, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yaml, subPath: dashboards.yaml, readOnly: true}
+            - {name: dashboard, mountPath: /var/lib/grafana/dashboards, readOnly: true}
+            - {name: credentials, mountPath: /etc/monitoring-secret, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+        {{- if ne $component "kube-state-metrics" }}
+        - name: data
+          persistentVolumeClaim: {claimName: {{ $.Release.Name }}-{{ $component }}}
+        - name: config
+          configMap: {name: {{ $.Release.Name }}-{{ $component }}}
+        {{- end }}
+        {{- if or (eq $component "prometheus") (eq $component "grafana") }}
+        - name: credentials
+          secret:
+            secretName: {{ $.Values.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: {{ ternary "MONITORING_TOKEN" "GRAFANA_ADMIN_PASSWORD" (eq $component "prometheus") }}
+                path: {{ ternary "MONITORING_TOKEN" "GRAFANA_ADMIN_PASSWORD" (eq $component "prometheus") }}
+        {{- end }}
+        {{- if eq $component "prometheus" }}
+        - name: rules
+          configMap: {name: {{ $.Release.Name }}-rules}
+        {{- else if eq $component "grafana" }}
+        - name: dashboard
+          configMap: {name: {{ $.Release.Name }}-dashboard}
+        {{- end }}
+{{- end }}

@@ -190,6 +190,9 @@ with PowerShell setup and resilience tests. Task 14 adds [Helm charts and EKS
 deployment preparation](devops/helm/README.md), with tested local upgrade/rollback.
 Task 15 adds [local Jenkins CI and Trivy security reports](devops/jenkins/README.md)
 without replacing GitHub Actions or deploying the application.
+Task 16 adds [private Prometheus and Grafana monitoring](devops/monitoring/README.md)
+with Actuator/Micrometer, Kubernetes resource metrics, a provisioned FreshMart
+dashboard and safely tested local alerts.
 Refunds, supplier management, multi-store features and live AWS EKS application
 deployment are not implemented.
 

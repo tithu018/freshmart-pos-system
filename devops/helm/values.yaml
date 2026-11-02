@@ -1,5 +1,9 @@
 # The chart NEVER owns PostgreSQL, a PVC, a Namespace or credential Secrets.
 environment: minikube
+monitoring:
+  enabled: false
+  existingSecret: freshmart-monitoring-secrets
+  release: freshmart-monitoring
 clusterDomain: cluster.local
 imagePullSecrets: []
 credentials:

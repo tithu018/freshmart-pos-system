@@ -1,0 +1,7 @@
+apiVersion: v2
+name: freshmart-monitoring
+description: Private local FreshMart metrics, dashboards and alerts
+type: application
+version: 0.1.0
+appVersion: "task16"
+kubeVersion: ">=1.30.0-0 <1.38.0-0"

@@ -1,0 +1,11 @@
+# Layer over the existing Minikube application values; no database changes.
+monitoring:
+  enabled: true
+  existingSecret: freshmart-monitoring-secrets
+  release: freshmart-monitoring
+backend:
+  image:
+    repository: freshmart-backend
+    tag: task16
+    digest: ""
+    pullPolicy: IfNotPresent

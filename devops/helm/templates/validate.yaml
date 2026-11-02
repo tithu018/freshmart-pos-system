@@ -1,3 +1,6 @@
+{{- if and .Values.monitoring.enabled (ne .Values.environment "minikube") -}}
+{{- fail "Task 16 monitoring is supported only in the local Minikube environment" -}}
+{{- end -}}
 {{- if eq .Values.database.tls.mode "verify-full" -}}
 {{- $_ := required "database.tls.existingCaConfigMap is required with verify-full" .Values.database.tls.existingCaConfigMap -}}
 {{- end -}}

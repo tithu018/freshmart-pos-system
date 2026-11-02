@@ -1,0 +1,75 @@
+groups:
+  - name: freshmart-availability
+    rules:
+      - alert: FreshMartApplicationDown
+        expr: up{job="freshmart-backend"} == 0 or absent(up{job="freshmart-backend"})
+        for: 1m
+        labels: {severity: critical, namespace: __NAMESPACE__}
+        annotations:
+          summary: FreshMart application metrics unavailable
+          description: Check backend pods, readiness, the scrape token and Prometheus targets. Missing discovery targets also trigger this alert.
+      - alert: FreshMartHighErrorRate
+        expr: (sum(rate(http_server_requests_seconds_count{job="freshmart-backend",uri=~"/api/.*",status=~"5.."}[5m])) / clamp_min(sum(rate(http_server_requests_seconds_count{job="freshmart-backend",uri=~"/api/.*"}[5m])), 0.001) > 0.05) and (sum(increase(http_server_requests_seconds_count{job="freshmart-backend",uri=~"/api/.*"}[5m])) >= 20)
+        for: 2m
+        labels: {severity: critical, namespace: __NAMESPACE__}
+        annotations:
+          summary: FreshMart API server error rate exceeds 5 percent
+          description: At least 20 API requests in five minutes are required. Inspect application logs locally without exporting customer data.
+      - alert: FreshMartHighLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job="freshmart-backend",uri=~"/api/.*"}[5m]))) > 2
+        for: 5m
+        labels: {severity: warning, namespace: __NAMESPACE__}
+        annotations:
+          summary: FreshMart API p95 latency exceeds two seconds
+          description: Inspect database connections, CPU saturation and JVM memory.
+      - alert: FreshMartDeploymentUnavailable
+        expr: kube_deployment_status_replicas_available{namespace="__NAMESPACE__",deployment=~"__APP_RELEASE__-(backend|frontend)"} < kube_deployment_spec_replicas{namespace="__NAMESPACE__",deployment=~"__APP_RELEASE__-(backend|frontend)"}
+        for: 3m
+        labels: {severity: critical}
+        annotations:
+          summary: FreshMart deployment has unavailable replicas
+          description: Inspect pod events, readiness and image pulls.
+  - name: freshmart-resources
+    rules:
+      - alert: FreshMartJvmHeapHigh
+        expr: sum by (pod, namespace) (jvm_memory_used_bytes{job="freshmart-backend",area="heap"}) / sum by (pod, namespace) (jvm_memory_max_bytes{job="freshmart-backend",area="heap"}) > 0.85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: FreshMart JVM heap exceeds 85 percent
+          description: Inspect allocation and GC before adjusting the memory limit.
+      - alert: FreshMartContainerMemoryHigh
+        expr: (sum by (namespace, pod, container) (container_memory_working_set_bytes{namespace="__NAMESPACE__",container!="",container!="POD"}) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace="__NAMESPACE__",resource="memory",unit="byte"})) > 0.85
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Container memory exceeds 85 percent of its limit
+          description: Check the container before it reaches its OOM limit.
+      - alert: FreshMartContainerCpuHigh
+        expr: (sum by (namespace, pod, container) (rate(container_cpu_usage_seconds_total{namespace="__NAMESPACE__",container!="",container!="POD"}[5m])) / on (namespace, pod, container) max by (namespace, pod, container) (kube_pod_container_resource_limits{namespace="__NAMESPACE__",resource="cpu",unit="core"})) > 0.90
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: Container CPU exceeds 90 percent of its limit
+          description: Check sustained workload and CPU throttling before raising limits.
+      - alert: FreshMartPodNotReady
+        expr: kube_pod_status_ready{namespace="__NAMESPACE__",condition="true"} == 0
+        for: 3m
+        labels: {severity: warning}
+        annotations:
+          summary: FreshMart namespace pod is not ready
+          description: Inspect pod events and container readiness probes.
+      - alert: FreshMartPodRestarts
+        expr: increase(kube_pod_container_status_restarts_total{namespace="__NAMESPACE__"}[15m]) > 2
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: Container restarted more than twice in fifteen minutes
+          description: Inspect previous container logs and termination reasons.
+      - alert: FreshMartMonitoringTargetDown
+        expr: up{job=~"kube-state-metrics|kubernetes-cadvisor"} == 0 or absent(up{job="kube-state-metrics"}) or absent(up{job="kubernetes-cadvisor"})
+        for: 2m
+        labels: {severity: warning, namespace: __NAMESPACE__}
+        annotations:
+          summary: Kubernetes monitoring source is unavailable
+          description: Check exporter health, API server access and monitoring RBAC.

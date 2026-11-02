@@ -149,3 +149,10 @@ references and rejects unknown fields such as `credentials.password`.
 
 See [TEST-RESULTS.md](TEST-RESULTS.md) for the final observed results. EKS values are
 prepared and rendered locally, **not deployed or verified against AWS**.
+
+## Task 16 monitoring extension
+
+The optional [monitoring setup](../monitoring/README.md) upgrades this local
+application release with a separate, token-protected metrics listener and installs
+a companion Prometheus/Grafana Helm release. Monitoring defaults to disabled here;
+the existing Task 14 setup and EKS preparation remain available as before.

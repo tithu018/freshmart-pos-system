@@ -1,0 +1,154 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-prometheus
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      evaluation_interval: 15s
+      external_labels:
+        cluster: freshmart-minikube
+    rule_files: [/etc/prometheus/rules/*.yml]
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets: ['{{ .Release.Name }}-alertmanager:9093']
+    scrape_configs:
+      - job_name: freshmart-backend
+        metrics_path: /actuator/prometheus
+        scrape_timeout: 10s
+        authorization:
+          credentials_file: /etc/monitoring-secret/MONITORING_TOKEN
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: [{{ .Release.Namespace | quote }}]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_instance]
+            action: keep
+            regex: {{ .Values.appRelease | quote }}
+          - source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
+            action: keep
+            regex: backend
+          - source_labels: [__meta_kubernetes_pod_container_port_name]
+            action: keep
+            regex: metrics
+          - source_labels: [__meta_kubernetes_pod_phase]
+            action: keep
+            regex: Running
+          - source_labels: [__meta_kubernetes_namespace]
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_name]
+            target_label: pod
+        # Keep bounded operational metrics. No arbitrary application labels or payloads.
+        sample_limit: 20000
+      - job_name: kube-state-metrics
+        static_configs:
+          - targets: ['{{ .Release.Name }}-kube-state-metrics:8080']
+      - job_name: kubernetes-cadvisor
+        scheme: https
+        authorization:
+          credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+        tls_config:
+          ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+        kubernetes_sd_configs:
+          - role: node
+        relabel_configs:
+          - target_label: __address__
+            replacement: kubernetes.default.svc:443
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: __metrics_path__
+            replacement: /api/v1/nodes/$1/proxy/metrics/cadvisor
+          - source_labels: [__meta_kubernetes_node_name]
+            target_label: node
+        metric_relabel_configs:
+          - source_labels: [namespace]
+            action: keep
+            regex: {{ .Release.Namespace | quote }}
+          - source_labels: [__name__]
+            action: keep
+            regex: container_cpu_usage_seconds_total|container_memory_working_set_bytes|container_spec_memory_limit_bytes|container_spec_cpu_quota|container_spec_cpu_period
+          - action: labelkeep
+            regex: __name__|namespace|pod|container|node|instance|job
+      - job_name: prometheus
+        static_configs:
+          - targets: ['localhost:9090']
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-rules
+data:
+  freshmart.yml: |
+    {{- .Files.Get "files/alerts.yml" | replace "__NAMESPACE__" .Release.Namespace | replace "__APP_RELEASE__" .Values.appRelease | nindent 4 }}
+    {{- if .Values.testAlert }}
+  smoke.yml: |
+    groups:
+      - name: freshmart-safe-test
+        rules:
+          - alert: FreshMartMonitoringTest
+            expr: vector(1)
+            for: 30s
+            labels: {severity: info, namespace: {{ .Release.Namespace }}, test: "true"}
+            annotations:
+              summary: Safe synthetic monitoring test
+              description: This opt-in alert verifies delivery without changing POS behavior.
+    {{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-alertmanager
+data:
+  alertmanager.yml: |
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: local-ui
+      group_by: [alertname, namespace]
+      group_wait: 10s
+      group_interval: 1m
+      repeat_interval: 4h
+    receivers:
+      # Alerts are visible in the private UIs. No external messages are sent.
+      - name: local-ui
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-grafana
+data:
+  datasource.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: FreshMart Prometheus
+        uid: freshmart-prometheus
+        type: prometheus
+        access: proxy
+        url: http://{{ .Release.Name }}-prometheus:9090
+        isDefault: true
+        editable: false
+        jsonData:
+          httpMethod: POST
+          timeInterval: 15s
+  dashboards.yaml: |
+    apiVersion: 1
+    providers:
+      - name: FreshMart
+        orgId: 1
+        folder: FreshMart
+        type: file
+        disableDeletion: true
+        allowUiUpdates: false
+        updateIntervalSeconds: 30
+        options:
+          path: /var/lib/grafana/dashboards
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-dashboard
+data:
+  freshmart.json: |
+    {{- .Files.Get "files/freshmart.json" | replace "__NAMESPACE__" .Release.Namespace | nindent 4 }}

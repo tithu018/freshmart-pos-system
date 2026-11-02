@@ -48,3 +48,7 @@ devops/helm/*.tgz
 # Jenkins credentials, source snapshots and downloaded pipeline reports
 devops/jenkins/.local/
 devops/jenkins/__pycache__/
+
+# Monitoring credentials, runtime evidence and test outputs
+devops/monitoring/.local/
+devops/monitoring/__pycache__/
