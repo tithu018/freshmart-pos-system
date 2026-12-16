@@ -176,6 +176,8 @@ class AnalyticsIntegrationTest {
         var dstZone = ZoneId.of("America/New_York");
         var dstService = new AnalyticsService(analyticsRepository, historyRepository, dstZone.getId());
         var manager = UserResponse.from(users.findById("analytics-admin").orElseThrow());
+        jdbc.update("DELETE FROM sale_items");
+        jdbc.update("DELETE FROM sales");
         for (String date : List.of("2026-03-08", "2026-11-01")) {
             var local = LocalDate.parse(date);
             var from = local.atStartOfDay(dstZone).toInstant();
