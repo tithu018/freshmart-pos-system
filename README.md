@@ -18,7 +18,7 @@ Both roles use the same login. The backend checks permissions on each request an
 <a id="architecture"></a>
 ## 🏗️ Architecture
 
-[![FreshMart architecture showing React, NGINX, Spring Security, Spring Boot, PostgreSQL, monitoring, CI and the AWS infrastructure plan](docs/images/FreshMart-Visual.png)](docs/images/FreshMart-Visual.png)
+![FreshMart System Architecture](./docs/FreshMart-Visual.png)
 
 The diagram shows the **local Minikube setup** with optional monitoring. NGINX serves the React app and forwards `/api/` requests to Spring Boot. Spring Security checks access before the application reads or writes PostgreSQL data.
 
